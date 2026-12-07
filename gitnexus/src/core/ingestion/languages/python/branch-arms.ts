@@ -254,7 +254,8 @@ function regionHolding(regions: readonly Region[], node: SyntaxNode): Region | u
 /**
  * The branches around `declaration`, innermost first (nested arms end in that
  * order too); empty unless `declaration` sits in a function that has a
- * parameter named `name`. A class body binds no parameter of its function.
+ * parameter named `name` or binds `name` before the innermost arm. A class
+ * body binds no parameter or local of its function.
  */
 export function parameterBranchArms(declaration: SyntaxNode, name: string): BranchArm[] {
   const { root, loops } = regionsFor(declaration.tree);
@@ -281,7 +282,17 @@ export function parameterBranchArms(declaration: SyntaxNode, name: string): Bran
   if (fn === undefined || arms.length === 0) return [];
   const owner = fn;
   owner.parameterNames ??= computePythonArityMetadata(owner.node).parameterNames;
-  if (!owner.parameterNames.includes(name)) return [];
+  // A plain local bound before the innermost arm has a value there too, as a
+  // parameter does: the rebinding must not leak into its sibling arms or past
+  // the join. With neither, the name is unbound on the other paths. A `for`
+  // target is its own loop's declaration, not a value before it.
+  const { branch: inner, index: innerIndex } = arms[0]!;
+  const before = Math.min(declaration.startIndex, inner.arms[innerIndex]!.startIndex);
+  if (
+    !owner.parameterNames.includes(name) &&
+    !((valueBindingsOf(owner, name).starts[0] ?? Infinity) < before)
+  )
+    return [];
   // A jump out of an inner arm takes the rebinding past every join up to the
   // branch it lands in.
   let escaping: Jump | undefined;

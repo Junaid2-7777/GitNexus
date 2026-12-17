@@ -443,6 +443,18 @@
     "captureGroups": 16,
     "digest": "48ccdfa40a5dd54c23253377234d2a6e63d4c08a967447fe86c90180aa757119"
   },
+  "python-local-branch-rebinding/a.py": {
+    "captureGroups": 15,
+    "digest": "179cdc6eaac44659df596809c2dfcc6df49b5fac7d4a4607da4cae879cc61431"
+  },
+  "python-local-branch-rebinding/app.py": {
+    "captureGroups": 86,
+    "digest": "7d1f0ccfcd52ba38a3a74769f2fa27fa086e0af92bdb957f5292e3ade9810b5a"
+  },
+  "python-local-branch-rebinding/b.py": {
+    "captureGroups": 15,
+    "digest": "15dde40e31b094524cf6cc3f13a65d4bab59b4a363866dccc495f1fbf8f8c9a0"
+  },
   "python-local-shadow/app.py": {
     "captureGroups": 9,
     "digest": "2c19dd1d65127e35c18aff110ca92b89297549c00e148f9b206ba85559a43573"

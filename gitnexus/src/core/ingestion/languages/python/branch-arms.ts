@@ -277,7 +277,8 @@ function regionHolding(regions: readonly Region[], node: SyntaxNode): Region | u
 /**
  * The branches around `declaration`, innermost first (nested arms end in that
  * order too); empty unless `declaration` sits in a function that has a
- * parameter named `name`. A class body binds no parameter of its function.
+ * parameter named `name` or binds `name` before the innermost arm. Class
+ * bodies do not bind parameters or locals of their enclosing function.
  */
 export function parameterBranchArms(declaration: SyntaxNode, name: string): BranchArm[] {
   const { root, loops } = regionsFor(declaration.tree);
@@ -304,7 +305,15 @@ export function parameterBranchArms(declaration: SyntaxNode, name: string): Bran
   if (fn === undefined) return [];
   const owner = fn;
   owner.parameterNames ??= new Set(computePythonArityMetadata(owner.node).parameterNames);
-  if (!owner.parameterNames.has(name)) return [];
+  if (!owner.parameterNames.has(name)) {
+    const inner = arms[0];
+    const arm = inner?.branch.arms[inner.index];
+    if (arm === undefined) return [];
+    // A binding before this arm can still supply the value on another path.
+    // A loop target does not count as a prior binding of itself.
+    const before = Math.min(declaration.startIndex, arm.startIndex);
+    if ((valueBindingsOf(owner, name).starts[0] ?? Infinity) >= before) return [];
+  }
   const splits = walrusBranches(
     declaration,
     name,

@@ -1,3 +1,4 @@
+import { compilerPath } from '../toolchain.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -159,9 +160,7 @@ export function nonCallable() {
           }),
         );
         const { graph } = await runPipelineFromRepo(dir, () => {});
-        const cli = fileURLToPath(
-          new URL('bin/tsc', import.meta.resolve('typescript/package.json')),
-        );
+        const cli = compilerPath('tsc');
         execFileSync(process.execPath, [cli, '--project', dir], { stdio: 'inherit' });
         const calls = await import(pathToFileURL(path.join(out, 'use.js')).href);
         const observed = [];
@@ -886,21 +885,29 @@ test('module ownership exposes conflict candidates and marks erased file depende
   }
 });
 
-test('a write to a parameter with a non-union declared type keeps the declared target', () => {
-  // Assignment narrowing applies only to union declared types: after
-  // `value = new Second()` a `value: Base` parameter is still Base, so the
-  // checker resolves `value.run()` to Base.run, not to Second's override.
+test('a write to a parameter with a non-union declared type keeps the declared target', async () => {
+  // Each fixture assigns a Second to a Base parameter. Check the static
+  // declaration and the graph for all three right-hand sides.
   const project = path.resolve(root, '../typescript-instanceof-boundaries');
+  await compareProject(
+    project,
+    {},
+    diagnostics['compiler-conformance/typescript-instanceof-boundaries'],
+  );
   const lines = readFileSync(path.join(project, 'entry.ts'), 'utf8').split('\n');
   const line = (prefix) => {
     const index = lines.findIndex((text) => text.startsWith(prefix));
     assert.notEqual(index, -1, prefix);
     return index + 1;
   };
-  const run = (owner) => JSON.stringify([`entry.ts#${line(`class ${owner} `)}:0`, false, 'run']);
+  const run = (owner) => {
+    const declaration = line(`class ${owner} `);
+    return JSON.stringify([`entry.ts#${declaration}:0`, false, 'run']);
+  };
   const { edges } = compilerReport(project).CALLS;
   for (const name of ['declaredWrite', 'declaredCallWrite', 'declaredAliasWrite']) {
-    const from = `entry.ts#${line(`export function ${name}(`)}:7`;
+    const declaration = line(`export function ${name}(`);
+    const from = `entry.ts#${declaration}:7`;
     const targets = edges.filter((edge) => edge.from === from).map(({ to }) => to);
     assert.ok(targets.includes(run('Base')), name + ' calls Base.run');
     assert.ok(!targets.includes(run('Second')), name + ' never calls Second.run');

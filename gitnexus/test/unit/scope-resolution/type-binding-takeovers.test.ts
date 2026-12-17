@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  declarationSlotsAt,
   typeBindingAt,
   typeBindingTakeoverAt,
   type Scope,
@@ -28,6 +29,24 @@ const scopeWith = (
   typeBindingTakeovers: new Map([
     ['l', takeovers.map((takeover) => ({ ...takeover, declaration }))],
   ]),
+});
+
+describe('declarationSlotsAt', () => {
+  it('uses the smallest enclosing anchor and updates every span of that declaration', () => {
+    const outer = { startLine: 3, startCol: 2, endLine: 6, endCol: 20 };
+    const inner = { ...outer, startLine: 4, endLine: 4, endCol: 12 };
+    const facts: TypeBindingTakeover[] = [
+      { declaration: inner, from: at(4, 12), until: at(5) },
+      { declaration: outer, from: at(6, 20) },
+      { declaration: { ...inner }, from: at(7) },
+    ];
+    expect(declarationSlotsAt(facts, inner)).toEqual([0, 2]);
+    facts[0] = { ...facts[0], type: user };
+    expect(declarationSlotsAt(facts, { ...inner, startCol: 6 })).toEqual([0, 2]);
+    expect(declarationSlotsAt(facts, { ...inner, endCol: 13 })).toEqual([1]);
+    expect(declarationSlotsAt(facts, { ...outer, startCol: 1 })).toBeUndefined();
+    expect(declarationSlotsAt([], outer)).toBeUndefined();
+  });
 });
 
 describe('typeBindingAt', () => {
@@ -107,6 +126,36 @@ describe('typeBindingTakeoverAt over many spans', () => {
     return owner;
   };
 
+  function randomTakeovers(next: (bound: number) => number) {
+    const takeovers: TypeBindingTakeover[] = [];
+    let line = 1;
+    for (let i = 0; i < 12; i++) {
+      line += next(3);
+      const from = at(line, next(3));
+      const endLine = line + next(6);
+      // A same-line end keeps its column at or after the start column.
+      const endCol = endLine === line ? from.startCol + next(3) : next(3);
+      const until = next(4) === 0 ? undefined : at(endLine, endCol);
+      if (until !== undefined) {
+        const reversed =
+          until.startLine < from.startLine ||
+          (until.startLine === from.startLine && until.startCol < from.startCol);
+        expect(reversed).toBe(false);
+      }
+      takeovers.push({
+        from,
+        ...(until === undefined ? {} : { until }),
+        declaration,
+        type: user,
+      });
+    }
+    // Lists are built ordered by `from` (a shared line can draw a lower column).
+    takeovers.sort(
+      (a, b) => a.from.startLine - b.from.startLine || a.from.startCol - b.from.startCol,
+    );
+    return { takeovers, line };
+  }
+
   it('picks the owner the linear scan picks, for nested, overlapping and shared boundaries', () => {
     // A deterministic generator: spans start in order and end anywhere after.
     let seed = 7;
@@ -117,32 +166,7 @@ describe('typeBindingTakeoverAt over many spans', () => {
       return (seed >>> 16) % bound;
     };
     for (let round = 0; round < 50; round++) {
-      const takeovers: TypeBindingTakeover[] = [];
-      let line = 1;
-      for (let i = 0; i < 12; i++) {
-        line += next(3);
-        const from = at(line, next(3));
-        const endLine = line + next(6);
-        // A same-line end keeps its column at or after the start column.
-        const endCol = endLine === line ? from.startCol + next(3) : next(3);
-        const until = next(4) === 0 ? undefined : at(endLine, endCol);
-        if (until !== undefined) {
-          const reversed =
-            until.startLine < from.startLine ||
-            (until.startLine === from.startLine && until.startCol < from.startCol);
-          expect(reversed).toBe(false);
-        }
-        takeovers.push({
-          from,
-          ...(until === undefined ? {} : { until }),
-          declaration,
-          type: user,
-        });
-      }
-      // Lists are built ordered by `from` (a shared line can draw a lower column).
-      takeovers.sort(
-        (a, b) => a.from.startLine - b.from.startLine || a.from.startCol - b.from.startCol,
-      );
+      const { takeovers, line } = randomTakeovers(next);
       const scope = { typeBindingTakeovers: new Map([['l', takeovers]]) };
       for (let l = 0; l <= line + 7; l++) {
         for (let c = 0; c < 5; c++) {

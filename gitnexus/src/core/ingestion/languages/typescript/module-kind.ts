@@ -8,8 +8,13 @@ import { boundNames } from './local-loaders.js';
 import { hasEsmSyntax, type ConditionalEsmExports } from '../../ts-js-export-marker.js';
 import type { CallEvidence } from './argument-evidence.js';
 import type { EnumValues } from './enum-arguments.js';
+import type { IndexedInvocations } from './indexed-invocations.js';
+import type { IndexSignatures } from './index-signatures.js';
 
 type CaptureEmitter = NonNullable<LanguageProvider['emitScopeCaptures']>;
+
+/** A truthy or optional access excludes both nullish values. A strict null check excludes only null. */
+export type ParamAccessGuard = true | 'null';
 
 type DeclarationScope = {
   kind: 'typescript-declarations';
@@ -19,8 +24,12 @@ type DeclarationScope = {
   scriptNames?: string[];
   containsJsx?: boolean;
   referencePaths?: string[];
+  safeParamAccesses?: Record<string, ParamAccessGuard>;
+  paramDefaultSteps?: Record<string, number[]>;
   callArguments?: CallEvidence;
   enumValues?: EnumValues;
+  indexSignatures?: IndexSignatures;
+  indexedInvocations?: IndexedInvocations;
   possibleCommonJsDefaults?: string[];
   conditionalEsmExports?: ConditionalEsmExports;
 };
@@ -53,6 +62,18 @@ function ensureDeclarationScope(entry: PendingDeclarations): DeclarationScope {
 
 function pendingDeclarations(filePath: string): DeclarationScope | undefined {
   if (pending?.filePath === filePath) return ensureDeclarationScope(pending);
+}
+
+export function recordParamGuards(
+  filePath: string,
+  sites: Record<string, ParamAccessGuard>,
+  defaults: Record<string, number[]>,
+): void {
+  const scope = pendingDeclarations(filePath);
+  if (scope) {
+    scope.safeParamAccesses = sites;
+    scope.paramDefaultSteps = defaults;
+  }
 }
 
 /** An import-bearing .ts file may emit a Node wrapper under its project's module setting. */
@@ -250,15 +271,24 @@ export function recordCommonJsModuleKind(
   captures?: CaptureMatch[],
   callArguments?: CallEvidence,
   enumValues?: EnumValues,
+  indexSignatures?: IndexSignatures,
 ): void {
   pending = { filePath, value: isCommonJsModule(root, filePath) };
-  if (callArguments || enumValues) {
+  if (callArguments || enumValues || indexSignatures) {
     const scope = ensureDeclarationScope(pending);
     if (callArguments) scope.callArguments = callArguments;
     if (enumValues) scope.enumValues = enumValues;
+    if (indexSignatures) scope.indexSignatures = indexSignatures;
   }
   const metadata = collectModuleDeclarations(root, filePath, sourceText, captures);
   if (metadata) Object.assign(ensureDeclarationScope(pending), metadata);
+}
+
+export function recordIndexedInvocationFacts(filePath: string, facts: IndexedInvocations): void {
+  if (/\.[cm]?jsx?$/iu.test(filePath)) return;
+  if (!Object.keys(facts.calls).length && !Object.keys(facts.members).length) return;
+  const scope = pendingDeclarations(filePath);
+  if (scope) scope.indexedInvocations = facts;
 }
 
 export function collectCommonJsModuleKind(

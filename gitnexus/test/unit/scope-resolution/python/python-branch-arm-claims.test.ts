@@ -13,10 +13,10 @@ import { extractParsedFile } from '../../../../src/core/ingestion/scope-extracto
 function claimAt(source: string, line: number, col: number): 'rebinding' | 'parameter' {
   const parsed = extractParsedFile(pythonProvider, source, 'arms.py');
   expect(parsed).toBeDefined();
-  const fn = parsed!.scopes.find((scope) => scope.kind === 'Function') as Scope;
+  const fn = parsed.scopes.find((scope) => scope.kind === 'Function') as Scope;
   const selected = selectClaimsAtScope(fn, 'l', { position: { startLine: line, startCol: col } });
   expect(selected.claims).toHaveLength(1);
-  return selected.claims[0]!.hoisted === true ? 'parameter' : 'rebinding';
+  return selected.claims[0].hoisted === true ? 'parameter' : 'rebinding';
 }
 
 describe('Python branch-arm name claims (#4483)', () => {

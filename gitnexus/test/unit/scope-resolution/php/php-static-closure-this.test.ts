@@ -17,7 +17,7 @@ function ownedNames(source: string): Map<string, readonly string[]> {
     if (fn === undefined) continue;
     const names = match['@scope.lexical-names'];
     owned.set(
-      fn.text.split('\n')[0]!.trim(),
+      fn.text.split('\n')[0].trim(),
       names === undefined ? [] : (JSON.parse(names.text) as string[]),
     );
   }
@@ -54,4 +54,43 @@ describe('PHP `$this` in closures', () => {
       expect(names).not.toContain('$this');
     },
   );
+});
+
+describe('PHP superglobals in nested callables', () => {
+  const source = `<?php
+class SessionValue {
+    function mark() { return 'A'; }
+}
+$_SESSION = new SessionValue();
+$_session = new SessionValue();
+function direct() { return $_SESSION->mark(); }
+$read = function () { return $_SESSION->mark(); };
+function makeReader() { return fn() => ($_session ?? $_SESSION)->mark(); }
+function hidden() { return isset($_session); }
+echo direct(), '/', $read(), '/', makeReader()(), '/', hidden() ? 'visible' : 'hidden', PHP_EOL;
+`;
+  const names = ownedNames(source);
+
+  it('allows the session object in a function, closure and nested arrow', () => {
+    expect(names.get('function direct() { return $_SESSION->mark(); }')).toEqual([]);
+    expect(names.get('function () { return $_SESSION->mark(); }')).toEqual([]);
+    expect(names.get('fn() => ($_session ?? $_SESSION)->mark()')).toEqual([]);
+  });
+
+  it('hides the differently cased file variable, including from the arrow a function returns', () => {
+    expect(names.get('function hidden() { return isset($_session); }')).toEqual(['$_session']);
+    expect(
+      names.get('function makeReader() { return fn() => ($_session ?? $_SESSION)->mark(); }'),
+    ).toEqual(['$_session']);
+  });
+});
+
+it('stops a nested arrow read at the nearer arrow parameter', () => {
+  const names = ownedNames(`<?php
+$x = 1;
+function makeShadowed() { return fn($x = 2) => fn() => $x; }
+`);
+  expect(names.get('function makeShadowed() { return fn($x = 2) => fn() => $x; }')).toEqual([]);
+  expect(names.get('fn($x = 2) => fn() => $x')).toEqual(['$x']);
+  expect(names.get('fn() => $x')).toEqual([]);
 });

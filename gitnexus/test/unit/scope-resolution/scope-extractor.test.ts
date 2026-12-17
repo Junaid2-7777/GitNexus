@@ -108,6 +108,45 @@ function mockProvider(hooks: Partial<ScopeExtractorHooks> = {}): ScopeExtractorH
 
 // ─── §Pass 1: scope tree construction ──────────────────────────────────────
 
+describe('parameter shape capture validation', () => {
+  const shape = { base: 'int', indirection: 'pointer', pointerDepth: 2, cv: 'const' };
+  function parsed(fields: Record<string, unknown>) {
+    const key = '@declaration.parameter-type-classes';
+    const match = declMatch('function', 'consume', 2, 0, 2, 32, {
+      [key]: cap(key, 2, 0, 2, 32, JSON.stringify([{ ...shape, ...fields }])),
+    });
+    return extract([scopeMatch('module', 1, 0, 3, 0), match], 'pointer.cpp', mockProvider())
+      .localDefs[0]?.parameterTypeClasses;
+  }
+  it('preserves the levels of a pointer to a const pointer', () => {
+    expect(parsed({ cvLevels: ['none', 'const'] })).toEqual([
+      { ...shape, cvLevels: ['none', 'const'] },
+    ]);
+  });
+  it.each(['nullPointerConstant', 'maybeNullPointerConstant', 'forwardingReference'])(
+    'keeps the flag %s only when it is true',
+    (flag) => {
+      expect(parsed({ [flag]: true })).toEqual([{ ...shape, [flag]: true }]);
+      expect(parsed({ [flag]: false })).toBeUndefined();
+      expect(parsed({ [flag]: 'yes' })).toBeUndefined();
+    },
+  );
+  it.each([
+    { cvLevels: 'const' },
+    { cvLevels: null },
+    { cvLevels: {} },
+    { cvLevels: [] },
+    { cvLevels: ['invalid', 'const'] },
+    { templateArguments: 'int' },
+    { valueCategory: 'invalid' },
+    { forwardingReference: 'yes' },
+    { pointerDepth: -1 },
+    { pointerDepth: 1.5 },
+  ])('rejects a malformed shape %j', (fields) => {
+    expect(parsed(fields)).toBeUndefined();
+  });
+});
+
 describe('Pass 1: scope tree', () => {
   it('creates a single Module scope from one @scope.module match', () => {
     const result = extract([scopeMatch('module', 1, 0, 100, 0)], 'a.ts', mockProvider());
@@ -658,7 +697,7 @@ describe('Pass 4: parameter takeovers', () => {
       : { '@type-binding.extent': cap('@type-binding.extent', ...extent) }),
   });
   const interpretTypeBinding = (match: CaptureMatch): ParsedTypeBinding => {
-    const anchor = Object.entries(match).find(([name]) => !SUB_TAGS.has(name))![1];
+    const anchor = Object.entries(match).find(([name]) => !SUB_TAGS.has(name))[1];
     const [boundName, rawTypeName, source] = anchor.text.split(':');
     return { boundName, rawTypeName, source: source as ParsedTypeBinding['source'] };
   };
@@ -670,7 +709,7 @@ describe('Pass 4: parameter takeovers', () => {
       'a.swift',
       mockProvider({ interpretTypeBinding }),
     );
-    return result.scopes.find((s) => s.kind === 'Function')!;
+    return result.scopes.find((s) => s.kind === 'Function');
   };
 
   it('keeps the parameter and lets a later inferred local own the name after itself', () => {
@@ -684,9 +723,9 @@ describe('Pass 4: parameter takeovers', () => {
     });
     const takeovers = fn.typeBindingTakeovers?.get('l');
     expect(takeovers).toHaveLength(1);
-    expect(takeovers![0]!.from).toEqual({ startLine: 7, startCol: 20 });
-    expect(takeovers![0]!.until).toBeUndefined();
-    expect(takeovers![0]!.type).toMatchObject({ rawName: 'User', source: 'constructor-inferred' });
+    expect(takeovers[0].from).toEqual({ startLine: 7, startCol: 20 });
+    expect(takeovers[0].until).toBeUndefined();
+    expect(takeovers[0].type).toMatchObject({ rawName: 'User', source: 'constructor-inferred' });
   });
 
   it('keeps the parameter primary even when the later local is annotated (stronger)', () => {
@@ -712,7 +751,7 @@ describe('Pass 4: parameter takeovers', () => {
     );
     const takeovers = fn.typeBindingTakeovers?.get('l');
     expect(takeovers).toHaveLength(1);
-    expect(takeovers![0]!.type).toMatchObject({ rawName: 'User', source: 'annotation' });
+    expect(takeovers[0].type).toMatchObject({ rawName: 'User', source: 'annotation' });
   });
 
   it('bounds a takeover by its @type-binding.extent block', () => {
@@ -778,8 +817,8 @@ describe('Pass 4: parameter takeovers', () => {
     expect(fn.typeBindings.get('l')?.rawName).toBe('Address');
     const takeovers = fn.typeBindingTakeovers?.get('l');
     expect(takeovers).toHaveLength(1);
-    expect(takeovers![0]!.from).toEqual({ startLine: 7, startCol: 20 });
-    expect('type' in takeovers![0]!).toBe(false);
+    expect(takeovers[0].from).toEqual({ startLine: 7, startCol: 20 });
+    expect('type' in takeovers[0]).toBe(false);
   });
 
   it('keeps the parameter across an @type-binding.write, which declares nothing', () => {
@@ -887,7 +926,7 @@ describe('Pass 4: parameter takeovers', () => {
         // The extractor reads only `canonicalName` from the rename provider.
         rename: { canonicalName } as unknown as ScopeExtractorHooks['rename'],
       }),
-    ).scopes.find((s) => s.kind === 'Function')!;
+    ).scopes.find((s) => s.kind === 'Function');
     // Each spelling keeps the parameter before the local and the local after it.
     for (const spelling of ['l', '`l`']) {
       expect(fn.typeBindings.get(spelling)?.rawName).toBe('Address');
@@ -1013,6 +1052,26 @@ describe('Pass 5: reference sites', () => {
     expect(result.referenceSites[0]!.kind).toBe('call');
     expect(result.referenceSites[0]!.callForm).toBe('member');
     expect(result.referenceSites[0]!.explicitReceiver).toEqual({ name: 'longUserName' });
+  });
+
+  it('preserves nested element constants and rejects malformed evidence', () => {
+    const details = (elementConstants: unknown) => {
+      const types = '@reference.parameter-types';
+      const tag = '@reference.argument-details';
+      const call = refMatch('call.free', 'make', 3, 0, 3, 12, {
+        [types]: cap(types, 3, 0, 3, 12, '["pair"]'),
+        [tag]: cap(tag, 3, 0, 3, 12, JSON.stringify([{ elementConstants }])),
+      });
+      return extract([scopeMatch('module', 1, 0, 5, 0), call], 'a.ts', mockProvider())
+        .referenceSites[0]?.argumentDetails;
+    };
+    const elementConstants = [['-1', null], '0'];
+    expect(details(elementConstants)).toEqual([{ elementConstants }]);
+    for (const malformed of [null, [], [true], [1], ['1.2'], ['0', ['x']], [['1', {}]]])
+      expect(details(malformed)).toBeUndefined();
+    let deep: unknown = '1';
+    for (let depth = 0; depth < 100; depth++) deep = [deep];
+    expect(details(deep)).toBeUndefined();
   });
 
   it('parses arity from @reference.arity when present', () => {

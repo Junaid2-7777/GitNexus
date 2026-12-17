@@ -1,5 +1,6 @@
 import type { NameClaim, Range } from 'gitnexus-shared';
 import { walkNamedTree, type SyntaxNode } from '../../utils/ast-helpers.js';
+import { goSelectReceiveStatement } from './select-receive.js';
 
 /**
  * The nodes `query.ts` captures as function and block scopes. Kept in step
@@ -40,7 +41,7 @@ function rangeOf(node: SyntaxNode): Range {
 /** The innermost scope node holding `node`, or `null` at package level. */
 function localScopeOf(node: SyntaxNode): SyntaxNode | null {
   for (let current = node.parent; current !== null; current = current.parent) {
-    if (GO_LOCAL_SCOPE_TYPES.has(current.type)) return current;
+    if (GO_LOCAL_SCOPE_TYPES.has(current.type) || goSelectReceiveStatement(current)) return current;
     if (current.type === 'source_file') return null;
   }
   return null;
@@ -123,8 +124,14 @@ export function collectGoLocalNameClaims(
   root: SyntaxNode,
 ): ReadonlyMap<number, readonly NameClaim[]> {
   const byScope = new Map<number, NameClaim[]>();
-  const rangeVariables = new Map<number, ReadonlySet<string> | undefined>();
-  const parameters = new Map<number, ReadonlySet<string> | undefined>();
+  const bindingsByScope = new Map<
+    number,
+    {
+      seen: Set<string>;
+      headerVariables?: ReadonlySet<string>;
+      parameters?: ReadonlySet<string>;
+    }
+  >();
 
   const add = (
     scope: SyntaxNode | null,
@@ -134,20 +141,29 @@ export function collectGoLocalNameClaims(
   ): void => {
     if (scope === null) return;
     let claims = byScope.get(scope.id);
-    if (!rangeVariables.has(scope.id)) {
-      rangeVariables.set(scope.id, rangeVariablesOfBody(scope));
-      parameters.set(scope.id, parameterNamesOfBody(scope));
+    let bindings = bindingsByScope.get(scope.id);
+    if (!bindings) {
+      const receive = goSelectReceiveStatement(scope)?.childForFieldName('left');
+      bindings = {
+        seen: new Set<string>(),
+        headerVariables: receive
+          ? new Set(receive.namedChildren.map((child) => child.text))
+          : rangeVariablesOfBody(scope),
+        parameters: parameterNamesOfBody(scope),
+      };
+      bindingsByScope.set(scope.id, bindings);
     }
-    const loopVariables = rangeVariables.get(scope.id);
-    const parameterNames = parameters.get(scope.id);
     for (const nameNode of names) {
       const name = nameNode.text;
       if (nameNode.type !== 'identifier' || name === '_') continue;
-      if (loopVariables?.has(name) === true) continue;
-      if (claims?.some((claim) => claim.name === name) === true) continue;
-      if (claims === undefined) byScope.set(scope.id, (claims = []));
+      if (bindings.headerVariables?.has(name) || bindings.seen.has(name)) continue;
+      bindings.seen.add(name);
+      if (claims === undefined) {
+        claims = [];
+        byScope.set(scope.id, claims);
+      }
       claims.push(
-        parameterNames?.has(name) === true
+        bindings.parameters?.has(name)
           ? {
               name,
               range: rangeOf(scope),
@@ -171,7 +187,12 @@ export function collectGoLocalNameClaims(
   };
 
   walkNamedTree(root, (node) => {
-    if (node.type === 'short_var_declaration') {
+    // The range's declarations live on the loop scope. Its operand is
+    // evaluated before they become visible, even for the same spelling.
+    if (
+      node.type === 'short_var_declaration' ||
+      (node.type === 'range_clause' && node.children.some((child) => child.type === ':='))
+    ) {
       const left = node.childForFieldName('left');
       if (left !== null) add(localScopeOf(node), left.namedChildren, node, node);
     } else if (node.type === 'var_spec' || node.type === 'const_spec') {

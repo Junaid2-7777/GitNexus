@@ -189,9 +189,9 @@ def outer(items: list[Foo]):
             pass
     inner()
 `;
-    const parsed = extractParsedFile(pythonProvider, source, 'globals.py')!;
+    const parsed = extractParsedFile(pythonProvider, source, 'globals.py');
     const fn = (line: number) =>
-      parsed.scopes.find((scope) => scope.kind === 'Function' && scope.range.startLine === line)!;
+      parsed.scopes.find((scope) => scope.kind === 'Function' && scope.range.startLine === line);
     const holds = (scope: (typeof parsed.scopes)[number]) =>
       scope.typeBindings.has('cur') || (scope.typeBindingTakeovers?.has('cur') ?? false);
     // The header anchor still finds the loop's environment, so the type fact

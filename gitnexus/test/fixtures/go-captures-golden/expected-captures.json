@@ -17,11 +17,11 @@
   },
   "go-ambiguous/internal/services/user.go": {
     "captureGroups": 9,
-    "digest": "58bed05b21968f435b9c9abaa71602fdc0544724ef43e71d9eb6bdece4d5bfe1"
+    "digest": "15b4d7a078bb7111880648e09b923d97505a2d055b5661d3beb35d454df44fcb"
   },
   "go-assignment-chain/cmd/main.go": {
     "captureGroups": 50,
-    "digest": "384829f52810fc75ed292a98c3fdb92a985c84954555cca13ec9d3f288107bfc"
+    "digest": "a1d1f986d8ad91d29a142bf5ad21ccfe9d35efb73d553723641dfffb040e3f8b"
   },
   "go-assignment-chain/models/repo.go": {
     "captureGroups": 8,
@@ -83,6 +83,10 @@
     "captureGroups": 7,
     "digest": "78fcfc3f827e0531593208f5b76fe0d14edc56473a46a2149a04105d00d6cf4b"
   },
+  "go-composite-map-key/keys.go": {
+    "captureGroups": 197,
+    "digest": "493a6ee4575f40e23e4107b417e8f1858caa9f93e97e04066a3749c22707cc22"
+  },
   "go-constructor-type-inference/cmd/main.go": {
     "captureGroups": 19,
     "digest": "8d9899818d40ec9b32ee22314978d03fec08aa011e87d626ed616adf98d212d1"
@@ -92,8 +96,8 @@
     "digest": "05d37c0347bc18023c551bbe805be28ceb742d0bc97798f6d80b8df5c02ce507"
   },
   "go-constructor-type-inference/models/user.go": {
-    "captureGroups": 12,
-    "digest": "11b64a43661a469adc9b070cba520618ce487bbbd58e331db3dce97930f6906a"
+    "captureGroups": 13,
+    "digest": "dd1b7375e1fe2f88ad547aa3b733369d27f88192e66f20229e48e1d4ea39ea35"
   },
   "go-deep-field-chain/cmd/main.go": {
     "captureGroups": 14,
@@ -105,7 +109,7 @@
   },
   "go-extern-qualified-signatures/alpha/alpha.go": {
     "captureGroups": 5,
-    "digest": "1cd2e9e3bab3d04a54fd34a64d88ee68cd89a70a5b89e7657cba72025fbb2021"
+    "digest": "595c49fddcf1d43582089b4d338e75a19a98fd9c64c72c18f78b3389b5715a32"
   },
   "go-extern-qualified-signatures/app/app.go": {
     "captureGroups": 21,
@@ -121,7 +125,7 @@
   },
   "go-extern-qualified-signatures/store/store.go": {
     "captureGroups": 8,
-    "digest": "974b077f60e3c65330aa6c5f74b9ae224c8c10e10c95bd578456816ae4134536"
+    "digest": "d673098b6b6180064430b95fa683fb09d04465563f27346942517e35d92bd095"
   },
   "go-field-types/cmd/main.go": {
     "captureGroups": 10,
@@ -132,8 +136,8 @@
     "digest": "9125a5a04d25873b3628447f74302a577a391c12f67f433fc75dbdc702173a5c"
   },
   "go-for-call-expr/cmd/main.go": {
-    "captureGroups": 23,
-    "digest": "0841f61202b1c0bc02dd8fc9d109431d0067e60649ee2f4b856bab4591ef8ac0"
+    "captureGroups": 25,
+    "digest": "a37ac6c1ec03d9c50fdeb8f6a981862a3c12698fb9625426c10b42196120de04"
   },
   "go-for-call-expr/models/repo.go": {
     "captureGroups": 14,
@@ -145,7 +149,7 @@
   },
   "go-grouped-type-decl/internal/repository/interfaces.go": {
     "captureGroups": 11,
-    "digest": "6653543ddae1c7f9d3cc216cc074035c73c7da561bf495f3c1b0a07a8c97745e"
+    "digest": "0c38cf702d25777d379ab662e28e8c14381930a728cac099b7a8c2a36636665d"
   },
   "go-grouped-type-decl/internal/repository/order_repo.go": {
     "captureGroups": 19,
@@ -171,9 +175,29 @@
     "captureGroups": 23,
     "digest": "a10c68642a9f4390765ea4679edeb38af54414e0d05d53f54161c3ff74976090"
   },
+  "go-index-operands/main.go": {
+    "captureGroups": 1411,
+    "digest": "cb8ca35afecdfa94475c3c21031c76cefbfa7b697d11db1939b978df0c71ae26"
+  },
+  "go-index-operands/shadow/aliases.go": {
+    "captureGroups": 3,
+    "digest": "dfe6085a4c65b0d2a0e64f1da27710fe589908792168aec0fb1d9cd8c7d30d4c"
+  },
+  "go-index-operands/shadow/users.go": {
+    "captureGroups": 30,
+    "digest": "352c3ef65b9e2f0c28b1d04ed9e850e139d73a27740e766fe6fd0eae976401e8"
+  },
+  "go-index-operands/siblings.go": {
+    "captureGroups": 22,
+    "digest": "43eb63cc99daf1654742e2e3749d2f0cd894ce2b223e6ebdd7d1f584a457d3e3"
+  },
+  "go-instantiated-field-key/keys.go": {
+    "captureGroups": 85,
+    "digest": "e1f1ca46c2d269890ac261447a1ef0c157b1dcc8183e86448639e5e3481a83bb"
+  },
   "go-interface-decorator-dispatch/repo.go": {
     "captureGroups": 113,
-    "digest": "532132b6e3269854bf1967cdb7c864b586f3e823ee9daffda10a465902594856"
+    "digest": "3ae0b56661a59e689b2715ca6532cec752438abc60a01f6bff0bd38ad0bc7733"
   },
   "go-interface-field-dispatch/internal/handlers/orders.go": {
     "captureGroups": 22,
@@ -189,7 +213,7 @@
   },
   "go-interface-field-dispatch/internal/repository/interfaces.go": {
     "captureGroups": 10,
-    "digest": "308b8afd93a78d33551c18e39ffd133d4aa1440251c3b5dca89ba26ccc1d980f"
+    "digest": "be728738c7f3a0c06a4b2555e165fc36cd81dec6ab9b4a369703aa4d0ed3b08b"
   },
   "go-interface-field-dispatch/internal/repository/mock_repo.go": {
     "captureGroups": 47,
@@ -216,16 +240,16 @@
     "digest": "9e4c8b37e90b1abeb8a0f8ca615793fc4a77bea5178ebc4875a3a595ec59f03d"
   },
   "go-make-builtin/main.go": {
-    "captureGroups": 18,
-    "digest": "23f1bbdec3eff4a031ed4e82cdedc3a2446b770b1ea9e8959170445eaf43793d"
+    "captureGroups": 30,
+    "digest": "760a5996696fc48634af39bfe12f0c4c318e822f47cdd565af7643b9cbdb4643"
   },
   "go-make-builtin/models.go": {
     "captureGroups": 15,
     "digest": "631ab2da86be2dbc2ef9aa61e834c30b3ad83b9a8af570c4cbcebe97841a607a"
   },
   "go-map-range/main.go": {
-    "captureGroups": 11,
-    "digest": "9add416b9d98bfc08a0d7c96d3c9c1cd937269d6cd78fc200bce0e5a352c51b4"
+    "captureGroups": 12,
+    "digest": "c069dc897cf53c6f0d9172bbbdf70f50074e632eddb2fe200e84c819c6e87dd9"
   },
   "go-map-range/models/repo.go": {
     "captureGroups": 9,
@@ -244,8 +268,8 @@
     "digest": "5178178770dc01525d5fe29cfc88e5c59fe71f87f235855b1bb5d71dd479fa70"
   },
   "go-method-chain-binding/cmd/main.go": {
-    "captureGroups": 22,
-    "digest": "13fcee044be7340cf509615b360a0dcdfb454181c5b9cd3e8d899e331b525429"
+    "captureGroups": 23,
+    "digest": "0e94ea0b660509ce9aa50174eceefa3e0c46570994d4963ae66b4efaccf99f3b"
   },
   "go-method-chain-binding/models/user.go": {
     "captureGroups": 24,
@@ -253,11 +277,15 @@
   },
   "go-method-enrichment/animal.go": {
     "captureGroups": 17,
-    "digest": "ad4cfabcd53397ab664ba4bb05df4e1a803455b5c255a19e2ed283c6523a1660"
+    "digest": "2ddbe1fc0e7ba234d810766c1209518d698be7c52cdb5e4f6b22071c801243a4"
   },
   "go-method-enrichment/app.go": {
     "captureGroups": 16,
     "digest": "44a9ac583515f73ff40acbae8267072a6301f7409c0cb33d02ac84d094e899cd"
+  },
+  "go-method-map-key/main.go": {
+    "captureGroups": 269,
+    "digest": "f495d41e57f6f822f34d7459bbb39a4a4c763d8f0bc44a5f9eae9b752ebb2dbd"
   },
   "go-mixed-chain/cmd/main.go": {
     "captureGroups": 22,
@@ -315,6 +343,18 @@
     "captureGroups": 10,
     "digest": "b63d9f87f84b4bdab8bab924fe116502dddaf871b2d1ffb00618a6799abb811b"
   },
+  "go-named-range/invalid/main.go": {
+    "captureGroups": 79,
+    "digest": "7edc9390da599aa1841909739e70a64487f8a15e058af78fbabee0a3fd2d9932"
+  },
+  "go-named-range/namesake/main.go": {
+    "captureGroups": 33,
+    "digest": "8d36b556981879ba62dbee71c33a27f92b4b165d085638114400822fdba7446b"
+  },
+  "go-named-range/valid/main.go": {
+    "captureGroups": 164,
+    "digest": "80df614af018ce463d58eddf0a5ad63842540204c7a5149d22deef2c82b00a3e"
+  },
   "go-new-builtin/main.go": {
     "captureGroups": 12,
     "digest": "07ffba3d12e87f97227e3ed0e43e411bd366ffb1f661d7d7eab5a9f2bd179b1f"
@@ -325,7 +365,7 @@
   },
   "go-nullable-receiver/cmd/main.go": {
     "captureGroups": 25,
-    "digest": "9d08638d66afbfdda8b30080e7ed2e22fcb33ab1f69661b49472cf53c56316e4"
+    "digest": "4af1e75e12a15b2fd303120dc016e4a49279527b5c73a9afcadf7f0ac7370f45"
   },
   "go-nullable-receiver/models/repo.go": {
     "captureGroups": 8,
@@ -357,7 +397,7 @@
   },
   "go-pkg/internal/models/repository.go": {
     "captureGroups": 5,
-    "digest": "0020141e695e4ab262316a50bc7df86fdc6c4210217b4d502f4e7145110fba71"
+    "digest": "2b91961837ab9803615ac0afbe74321e37714c86e5131c11d8fe61542f00c4f1"
   },
   "go-pkg/internal/models/user.go": {
     "captureGroups": 14,
@@ -376,24 +416,28 @@
     "digest": "b63d9f87f84b4bdab8bab924fe116502dddaf871b2d1ffb00618a6799abb811b"
   },
   "go-pointer-receiver-field-chain/handlers/handler.go": {
-    "captureGroups": 116,
-    "digest": "d3bb27dc80993a08e9fb72f6ef5bee3ea2f19d5316846838eda74c4bbf82ae53"
+    "captureGroups": 117,
+    "digest": "9be1d6331dc368daa0c233f224a3394e1c180b1c7f7a9d214ad362e2877cdbe5"
   },
   "go-pointer-receiver-field-chain/repository/repo.go": {
     "captureGroups": 20,
-    "digest": "78d5a003c1d6a2e200789a266261278ac6a24dea3112af86ac8d0c73773671d3"
+    "digest": "c37f58344a02018ba78379c51112ccd484b2d33111023e9a3a55e4575f1b1268"
+  },
+  "go-promoted-map-key/keys.go": {
+    "captureGroups": 280,
+    "digest": "5253a7b309e5adf979e11b1512a73443ada1f45a7d2862311478b6239173a7ea"
   },
   "go-qualified-base/base/base.go": {
-    "captureGroups": 17,
-    "digest": "9130b5df9871611f0f28e86b7a78219da44c08eb244abc4f45e2aa3b45bfa588"
+    "captureGroups": 18,
+    "digest": "21a77a2fbfbe60bad98ad151683c2b89a07f654f7994d776401f062cbda7c297"
   },
   "go-qualified-base/consumers/local.go": {
     "captureGroups": 20,
-    "digest": "7165b0d6e3808ab29ee30b311ed387b59016d6fc8399e854e58f2e4affe1d467"
+    "digest": "eb406094dff3d6a4ce9c5c9b038800c7f06667cf4e3ed72086f5724479e7b998"
   },
   "go-qualified-base/consumers/qualified.go": {
     "captureGroups": 14,
-    "digest": "9b1882cd492a04c605a5e6d32f2e264970eb8d4f359511d76b0ede6d8bff60c9"
+    "digest": "4429060b46730d01c6011174629bf8c6239c0b208e4996822e3b86c99afda2c4"
   },
   "go-qualified-declared-types/api/bridge.go": {
     "captureGroups": 10,
@@ -429,7 +473,7 @@
   },
   "go-qualified-declared-types/services/locals.go": {
     "captureGroups": 19,
-    "digest": "c53dca19ab20049581d6ff95d9016a3e1aee537cfcc53c5f5a880bacdd88a630"
+    "digest": "73b830e9955ee45c2c96b509a98637aeb86241e48e919cceff94542f401de365"
   },
   "go-qualified-declared-types/services/service.go": {
     "captureGroups": 60,
@@ -437,11 +481,39 @@
   },
   "go-qualified-declared-types/services/vaults.go": {
     "captureGroups": 30,
-    "digest": "c5323cff175b2afd3c03d6eba4fc5ba89b4a0602c0b2b7a068afe9b84331a399"
+    "digest": "7a4a2e187803aece10cadf612ba6cbf5934950c4902ab91eef63ccbca3e383b7"
   },
   "go-qualified-declared-types/vault/vault.go": {
     "captureGroups": 11,
     "digest": "1cfdf63e480498cb6f79bf7450a8744ef446d50b69155d7b613040b764c5a995"
+  },
+  "go-range-assignment/invalid/main.go": {
+    "captureGroups": 39,
+    "digest": "bcb8a467ed6595d837e96f0dd53e90d19d11d4ff2e9adfcde0798fc9ebd97ae7"
+  },
+  "go-range-assignment/main.go": {
+    "captureGroups": 144,
+    "digest": "27fb7f1a43a795228b8deeff0320bc6bab8b2669665052ba1eabdddede71fb45"
+  },
+  "go-range-iterator/invalid/main.go": {
+    "captureGroups": 63,
+    "digest": "48bd9468b8aae85a720d72d74b452b923db29abfdc00550269af076711674a4f"
+  },
+  "go-range-iterator/namesake/main.go": {
+    "captureGroups": 29,
+    "digest": "8f9c3e1b91aee8318d6b513509b9b463253b0dd5f1e811a10ff61fe48eae453e"
+  },
+  "go-range-iterator/scalar/main.go": {
+    "captureGroups": 25,
+    "digest": "3e6b2e3dfd0a66c7783fc96648569d9805e1f40134e85603042fa27f91c08ddd"
+  },
+  "go-range-iterator/valid/main.go": {
+    "captureGroups": 87,
+    "digest": "0f3f84288254cdd2e6d3b5918db99e677d8dda05407febce38f15440d582216a"
+  },
+  "go-range-producer/main.go": {
+    "captureGroups": 214,
+    "digest": "8e188f516805e13a09f33aa7911a23f50159e71470ea29d9dc23f3e00db21c1c"
   },
   "go-receiver-method-free-call/example.go": {
     "captureGroups": 8,
@@ -453,7 +525,7 @@
   },
   "go-receiver-resolution/cmd/main.go": {
     "captureGroups": 13,
-    "digest": "48e4c105cb05d8f2142abc140433779c70c1fd2cd543ee69a05ce5c1d9691d3b"
+    "digest": "d1a6bb76005e8af7ef0315b662e6fd5fbd0b353859107cbc8b4c66a2742f6dfa"
   },
   "go-receiver-resolution/models/repo.go": {
     "captureGroups": 8,
@@ -507,6 +579,18 @@
     "captureGroups": 8,
     "digest": "96208d52047f9e72853919baa3ba1aa9a9efa79e53b8aeca1085fe1d27dc48eb"
   },
+  "go-select-receive/invalid/main.go": {
+    "captureGroups": 63,
+    "digest": "1417dec45de9f1dfbe0e696bc84439e653d1a50942097dd37cacaaae4412c7b3"
+  },
+  "go-select-receive/main.go": {
+    "captureGroups": 209,
+    "digest": "c2ec623cc581cd24e4c7e03d792f09adc95af81d9c275bc44f63320ff7c01ecd"
+  },
+  "go-select-receive/namesake/main.go": {
+    "captureGroups": 45,
+    "digest": "de8c7c687e6cc46f76c179d27a690cf5679bc2377cb340640209324e2f3664b0"
+  },
   "go-split-method-owner/main.go": {
     "captureGroups": 9,
     "digest": "f1eb7c71f8300f9ac2f0f54e828658e661f484512fbee4138876f8d5e4174f0b"
@@ -531,17 +615,21 @@
     "captureGroups": 10,
     "digest": "c86101a45757cb20669616e7de23a688bd41316c200baab7cd13a394c30647a5"
   },
+  "go-struct-map-key/keys.go": {
+    "captureGroups": 205,
+    "digest": "a3b23840612b4b225bde18e148a22dc81d979835b7d1e7f1f5107d4993339176"
+  },
   "go-structural-interface-cross-package/api/repository.go": {
     "captureGroups": 12,
-    "digest": "e9b0ef4fea2112f18dfcda7cfca5c3a936c6a1977fbfed33c0dbd86929635d34"
+    "digest": "6f4f3ddf9a30f02111570b864d52cd3044d7c04ba272f2c326f9729d47f84cd3"
   },
   "go-structural-interface-cross-package/cmd/main.go": {
     "captureGroups": 33,
-    "digest": "ad8d8e32ce6875deef24032cf89e623423d86ae684f923872def0e439541bf31"
+    "digest": "1e435c31aec22174adf67d474fb7474ceaec17a5727614ea686c268540d94f83"
   },
   "go-structural-interface-cross-package/contracts/read_closer.go": {
     "captureGroups": 6,
-    "digest": "c76628ad75f2062808833697c4cc71852efa193a6505ed48e7855f0c7daec2c1"
+    "digest": "82788589e75642ec165deb17e5fa59b065ad85ece00284431f95e65debfc3737"
   },
   "go-structural-interface-cross-package/impl/file.go": {
     "captureGroups": 20,
@@ -557,7 +645,7 @@
   },
   "go-structural-interface-dispatch/repository.go": {
     "captureGroups": 142,
-    "digest": "f7a5bcb697684dceadc3d82014bf32cd25ea9410579481efe9422f64e20ff710"
+    "digest": "db8f0aff7d04de849b46641f0f5d315e5a3c1869a62f0a71fb8a5552bfa4952d"
   },
   "go-type-assertion/main.go": {
     "captureGroups": 12,
@@ -565,11 +653,11 @@
   },
   "go-type-assertion/models.go": {
     "captureGroups": 18,
-    "digest": "6e894e96dc0287118d6543bf7c7bcd6c0ae87ad5d1b812e612364c5e4465d340"
+    "digest": "8d0284a29caabc023bea5f9d3577a28a5694896ef18bb002d87b49fe45d9fb1a"
   },
   "go-undecided-satisfaction/repo.go": {
     "captureGroups": 24,
-    "digest": "f06022a5a1cfe7bfa03cd86e21135028a83ad99331e8b9af01635d29d6a2a51b"
+    "digest": "8e9d8038b9dc9f44d2961fa4d6e4b18ecf762a4b77fa357797950c5f78097bcd"
   },
   "go-variadic-resolution/cmd/main.go": {
     "captureGroups": 6,

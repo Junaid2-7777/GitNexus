@@ -1,14 +1,4 @@
-/**
- * Capture work for a long run of `for` loops, or of other pattern bindings, in
- * one Swift body stays linear (#4483).
- *
- * Typing each loop variable looks up the collection's declaration from the
- * loop outward, which asks whether an earlier statement of the block declares
- * the name. Walking every earlier sibling for every loop made capture
- * extraction quadratic in the length of a block; the block's declarations are
- * now indexed once. The test counts native tree navigation, so it does not
- * depend on timing.
- */
+// Count tree navigation in long statement lists so machine speed cannot affect the check.
 import { describe, expect, it, vi } from 'vitest';
 import type Parser from 'tree-sitter';
 import { emitSwiftScopeCaptures } from '../../../../src/core/ingestion/languages/swift/captures.js';
@@ -16,18 +6,12 @@ import { getSwiftParser } from '../../../../src/core/ingestion/languages/swift/q
 import { isLanguageAvailable } from '../../../../src/core/tree-sitter/parser-loader.js';
 import { SupportedLanguages } from '../../../../src/config/supported-languages.js';
 
-/** A function whose body holds `loops` loops over an array parameter, each after a local. */
 function source(loops: number): string {
   let body = '';
   for (let i = 0; i < loops; i++) body += `  let v${i} = 0\n  for u${i} in xs { u${i}.save() }\n`;
   return `func f(_ xs: [User]) {\n${body}}\n`;
 }
 
-/**
- * A function whose body holds `rounds` runs of pattern bindings that reuse the
- * parameter `l`, each after a local: an if-case, a switch case, a closure
- * parameter, a loop variable of unknown type and a tuple declaration.
- */
 function patternSource(rounds: number): string {
   let body = '';
   for (let i = 0; i < rounds; i++)
@@ -41,10 +25,6 @@ function patternSource(rounds: number): string {
   return `func f(_ l: Address, _ o: User?, _ xs: [User], _ r: Repo, _ t: (User, Int)) {\n${body}}\n`;
 }
 
-/**
- * Sibling and child reads made while extracting the captures of `make(loops)`,
- * the loop variable bindings, and the bindings of `l` confined to a span.
- */
 function captureWork(
   loops: number,
   make: (n: number) => string = source,
@@ -68,12 +48,11 @@ function captureWork(
       reads: spies.reduce((total, spy) => total + spy.mock.calls.length, 0),
       loopBindings: matches.filter(
         (match) =>
-          match['@type-binding.name'] !== undefined &&
-          match['@type-binding.extent']?.text.startsWith('for ') === true,
+          match['@type-binding.pattern'] && match['@type-binding.name']?.text.startsWith('u'),
       ).length,
       confinedL: matches.filter(
         (match) =>
-          match['@type-binding.name']?.text === 'l' && match['@type-binding.extent'] !== undefined,
+          match['@type-binding.name']?.text === 'l' && match['@type-binding.pattern'] !== undefined,
       ).length,
     };
   } finally {
@@ -87,14 +66,14 @@ describe.skipIf(!isLanguageAvailable(SupportedLanguages.Swift))('Swift loop capt
     const large = captureWork(400);
     // Every loop variable is typed, so the work is not skipped.
     expect([small.loopBindings, large.loopBindings]).toEqual([100, 400]);
-    // Four times the loops: linear work grows about fourfold, quadratic sixteenfold.
+    // Four times as many loops should cost about four times as many reads.
     expect(large.reads / small.reads).toBeLessThan(5);
   });
 
   it('stays linear in the number of pattern bindings that reuse a parameter name', () => {
     const small = captureWork(100, patternSource);
     const large = captureWork(400, patternSource);
-    // Five bindings of `l` per round, each confined to its span: none is skipped.
+    // Each round binds l inside an if case, switch, closure, loop and tuple.
     expect([small.confinedL, large.confinedL]).toEqual([500, 2000]);
     expect(large.reads / small.reads).toBeLessThan(5);
   });

@@ -1,4 +1,17 @@
 import type { CaptureMatch, ParsedImport, ParsedTypeBinding, TypeRef } from 'gitnexus-shared';
+import type { ScopeResolutionIndexes } from '../../model/scope-resolution-indexes.js';
+import {
+  moduleScopeIdOf,
+  resolveClassBindingForName,
+} from '../../scope-resolution/scope/walkers.js';
+import { goIsNamespaceMemberVisible } from './namespace-member-visibility.js';
+import type { GoInitializerType } from './initializer-values.js';
+import {
+  goWithoutComments,
+  matchingGoDelimiter,
+  splitTopLevelGoList,
+} from './generic-type-parameters.js';
+import { goLiteralEnd, isGoLiteralDelimiter } from './type-literals.js';
 
 export function interpretGoImport(captures: CaptureMatch): ParsedImport | null {
   const kind = captures['@import.kind']?.text;
@@ -27,75 +40,61 @@ export function interpretGoImport(captures: CaptureMatch): ParsedImport | null {
 
 export function interpretGoTypeBinding(captures: CaptureMatch): ParsedTypeBinding | null {
   const name = captures['@type-binding.name']?.text;
+  if (name === undefined) return null;
+  const member = captures['@type-binding.member-access'];
+  if (member !== undefined) {
+    // The resolver follows this value path to the selected member's type.
+    return { boundName: name, rawTypeName: member.text, source: 'assignment-inferred' };
+  }
   const written = captures['@type-binding.type']?.text;
-  if (name === undefined || written === undefined) return null;
-  // Read, and kept, in gofmt's spacing; see `canonicalGoTypeSpelling`.
-  const type = canonicalGoTypeSpelling(written);
+  if (written === undefined) return null;
+  // Anonymous struct fields retain the complete source type, including
+  // comments and tags. They have no nominal owner to normalize.
+  const structBody = written.startsWith('struct') ? skipGoTypeTrivia(written, 6) : undefined;
+  const type =
+    structBody !== undefined && written[structBody] === '{'
+      ? written.trim()
+      : canonicalGoTypeSpelling(written);
 
   let source: TypeRef['source'] = 'annotation';
-  let normalizedType: string;
-  if (captures['@type-binding.self'] !== undefined) {
+  let normalize = normalizeGoTypeName;
+  if (captures['@type-binding.self']) {
+    // The receiver's pointer spelling determines its method set.
     source = 'self';
-    // Preserve pointer shape on receiver self-bindings (`*T` vs `T`).
-    // Method-owner enrichment consumes that raw shape to stamp `goReceiverKind`
-    // on each method. Since #2813 that stamp is metadata, NOT a filter:
-    // structural interface satisfaction counts pointer-receiver methods, because
-    // `*T`'s method set is what an interface-typed field actually holds. The
-    // preserved distinction is the hook a future value/pointer-aware model would
-    // read — do not reintroduce it as an exclusion.
-    normalizedType = type.trim();
-  } else if (captures['@type-binding.constructor'] !== undefined) {
+    normalize = (value) => value.trim();
+  } else if (captures['@type-binding.constructor'] || captures['@type-binding.call-return']) {
     source = 'constructor-inferred';
-    normalizedType = normalizeGoTypeName(type);
-  } else if (captures['@type-binding.call-return'] !== undefined) {
+  } else if (captures['@type-binding.new']) {
     source = 'constructor-inferred';
-    normalizedType = normalizeGoTypeName(type);
-  } else if (captures['@type-binding.assertion'] !== undefined) {
-    source = 'annotation';
-    normalizedType = normalizeGoTypeName(type);
-  } else if (captures['@type-binding.new'] !== undefined) {
+  } else if (captures['@type-binding.field']) {
+    // Struct fields carry an explicit type in the declaring file.
+    normalize = normalizeGoReturnType;
+  } else if (
+    captures['@type-binding.range'] ||
+    captures['@type-binding.index'] ||
+    captures['@type-binding.multi-assign'] ||
+    captures['@type-binding.make']
+  ) {
     source = 'constructor-inferred';
-    normalizedType = normalizeGoTypeName(type);
-  } else if (captures['@type-binding.field'] !== undefined) {
-    source = 'assignment-inferred';
-    normalizedType = normalizeGoTypeName(type);
-  } else if (captures['@type-binding.range'] !== undefined) {
-    source = 'constructor-inferred';
-    normalizedType = normalizeGoTypeName(type);
-  } else if (captures['@type-binding.index'] !== undefined) {
-    source = 'constructor-inferred';
-    normalizedType = normalizeGoTypeName(type);
-  } else if (captures['@type-binding.multi-assign'] !== undefined) {
-    source = 'constructor-inferred';
-    normalizedType = normalizeGoTypeName(type);
-  } else if (captures['@type-binding.make'] !== undefined) {
-    source = 'constructor-inferred';
-    normalizedType = normalizeGoTypeName(type);
-  } else if (captures['@type-binding.return'] !== undefined) {
-    // Preserve dotted names for cross-package return-type chains.
+  } else if (captures['@type-binding.return']) {
     source = 'return-annotation';
-    normalizedType = normalizeGoReturnType(type);
-  } else if (captures['@type-binding.alias'] !== undefined) {
+    normalize = normalizeGoReturnType;
+  } else if (captures['@type-binding.alias']) {
     source = 'assignment-inferred';
-    normalizedType = normalizeGoTypeName(type);
-  } else if (captures['@type-binding.assignment'] !== undefined) {
-    source = 'assignment-inferred';
-    normalizedType = normalizeGoTypeName(type);
-  } else if (captures['@type-binding.parameter'] !== undefined) {
+  } else if (captures['@type-binding.parameter']) {
     source = 'parameter-annotation';
-    normalizedType = normalizeGoTypeName(type);
-  } else {
-    normalizedType = normalizeGoTypeName(type);
   }
-
+  // The assignment capture is the explicit type of a var_spec or const_spec.
+  // Copies (x := y) use the alias capture above, never this annotation.
   return {
     boundName: name,
-    rawTypeName: normalizedType,
+    rawTypeName: normalize(type),
     ...(type === written.trim() ? {} : { declaredSpelling: type }),
     source,
   };
 }
 
+// Go's capture-time normalization expects a single-line element after any leading whitespace.
 // A character of an identifier. Reads go by UTF-16 unit, so half of a
 // supplementary letter (`𐐀`) counts too: outside strings, which the reads
 // skip, Go allows such a character only in an identifier.
@@ -120,52 +119,81 @@ function endsWithGoKeyword(text: string, keyword: string): boolean {
  * everywhere else: between two words, after a `,`, `;` or `)`, inside a
  * struct's braces, after a channel keyword.
  */
-function gofmtKeepsSpace(before: string, after: string, depth: number): boolean {
-  const last = before.charAt(before.length - 1);
-  const next = after.charAt(0);
-  if (last === '' || next === '') return false;
+function gofmtKeepsSpace(
+  before: string,
+  text: string,
+  at: number,
+  depth: number,
+  endsWithTypeArguments: (index: number) => boolean,
+): boolean {
+  const last = before.at(-1);
+  const next = text.charAt(at);
+  if (last === undefined || next === '') return false;
   if (next === '}') return !'[({'.includes(last);
   if ('[(*.]'.includes(last) || ']),;{'.includes(next)) return false;
-  if (next === '.') return after.startsWith('...');
+  if (next === '.') return text.startsWith('...', at);
   if (next === '[') {
-    if (endsWithGoKeyword(before, 'chan')) return true;
-    if (endsWithGoKeyword(before, 'map')) return false;
-    if (!GO_WORD_CHAR_RE.test(last)) return true;
-    // Inside a signature or struct a name may come before an array or slice
-    // type (`a []T`), whose element follows the `]`; type arguments end the
-    // type (`a Box [int]`, then `,` or `)`).
-    return depth > 0 && !closesTypeArguments(after);
+    return spaceBeforeGoBracket(before, depth, at, endsWithTypeArguments);
   }
   if (next === '(') return !endsWithGoKeyword(before, 'func');
   if (before.endsWith('<-') && !before.endsWith('chan<-')) {
-    return !(after.startsWith('chan') && !GO_WORD_CHAR_RE.test(after.charAt(4)));
+    return !(text.startsWith('chan', at) && !GO_WORD_CHAR_RE.test(text.charAt(at + 4)));
   }
   return !(next === '<' && endsWithGoKeyword(before, 'chan') && !before.endsWith('<-chan'));
 }
 
-/**
- * Whether the brackets `after` opens are a type's arguments: nothing but the
- * end of a parameter, field or type follows their `]`.
- */
-function closesTypeArguments(after: string): boolean {
-  let depth = 0;
-  for (let index = 0; index < after.length; index++) {
-    const char = after.charAt(index);
-    // A string or rune in an array length (`[len("]")]int`) holds no bracket.
-    if (char === '"' || char === "'" || char === '`') {
-      let end = index + 1;
-      while (end < after.length && after.charAt(end) !== char)
-        end += char !== '`' && after.charAt(end) === '\\' ? 2 : 1;
-      index = end;
-      continue;
+function spaceBeforeGoBracket(
+  before: string,
+  depth: number,
+  at: number,
+  endsWithTypeArguments: (index: number) => boolean,
+): boolean {
+  if (endsWithGoKeyword(before, 'chan')) return true;
+  if (endsWithGoKeyword(before, 'map')) return false;
+  if (!GO_WORD_CHAR_RE.test(before.at(-1) ?? '')) return true;
+  // In a signature, an element type follows the brackets in `a [N]T` but
+  // the type ends at the closing bracket in `a Box[T]`.
+  return depth > 0 && !endsWithTypeArguments(at);
+}
+
+const GO_TYPE_LIST_ENDS = new Set([',', ')', ']', '}', ';', '']);
+
+/** Opening brackets whose matching close ends a parameter, field or type. */
+function goTypeArgumentBrackets(text: string): Set<number> {
+  const openings: number[] = [];
+  const result = new Set<number>();
+  let index = 0;
+  while (index < text.length) {
+    const char = text.charAt(index);
+    if (isGoLiteralDelimiter(char)) {
+      index = goLiteralEnd(text, index);
+    } else if (char === '[') {
+      openings.push(index);
+    } else if (char === ']') {
+      const start = openings.pop();
+      const next = nextGoToken(text, index + 1);
+      if (start !== undefined && GO_TYPE_LIST_ENDS.has(text.charAt(next))) result.add(start);
     }
-    if (char === '[') depth++;
-    else if (char === ']' && --depth === 0) {
-      const rest = after.slice(index + 1).trimStart();
-      return rest === '' || ',)]};'.includes(rest.charAt(0));
-    }
+    index++;
   }
-  return false;
+  return result;
+}
+
+function nextGoToken(text: string, index: number): number {
+  while (index < text.length && GO_SPACE_RE.test(text.charAt(index))) index++;
+  return index;
+}
+
+function goSignatureDepth(depth: number, char: string): number {
+  if (char === '(' || char === '{') return depth + 1;
+  if ((char === ')' || char === '}') && depth > 0) return depth - 1;
+  return depth;
+}
+
+function needsGoChannelSpace(tail: string, next: string): boolean {
+  if (next === '' || GO_SPACE_RE.test(next)) return false;
+  if (tail.endsWith('chan<-')) return endsWithGoKeyword(tail.slice(0, -2), 'chan');
+  return endsWithGoKeyword(tail, 'chan') && '*[('.includes(next);
 }
 
 /**
@@ -189,103 +217,164 @@ export function canonicalGoTypeSpelling(text: string): string {
     out.push(chunk);
     tail = (tail + chunk).slice(-8);
   };
-  // Open parentheses and braces: inside a signature or a struct.
+  // Most spellings have no ambiguous spaced brackets. Match them once on demand.
+  let brackets: Set<number> | undefined;
+  const endsWithTypeArguments = (index: number): boolean => {
+    brackets ??= goTypeArgumentBrackets(source);
+    return brackets.has(index);
+  };
   let depth = 0;
-  for (let index = 0; index < source.length; index++) {
+  let index = 0;
+  while (index < source.length) {
     const char = source.charAt(index);
-    // A string or rune (`[len("a  b")]int`) is copied as written.
-    if (char === '"' || char === "'" || char === '`') {
-      let end = index + 1;
-      while (end < source.length && source.charAt(end) !== char)
-        end += char !== '`' && source.charAt(end) === '\\' ? 2 : 1;
+    if (isGoLiteralDelimiter(char)) {
+      const end = goLiteralEnd(source, index);
       write(source.slice(index, end + 1));
-      index = end;
+      index = end + 1;
       continue;
     }
     if (GO_SPACE_RE.test(char)) {
-      let end = index + 1;
-      while (end < source.length && GO_SPACE_RE.test(source.charAt(end))) end++;
-      if (gofmtKeepsSpace(tail, source.slice(end), depth)) write(' ');
-      index = end - 1;
+      const end = nextGoToken(source, index + 1);
+      if (gofmtKeepsSpace(tail, source, end, depth, endsWithTypeArguments)) write(' ');
+      index = end;
       continue;
     }
-    if (char === '(' || char === '{') depth++;
-    else if ((char === ')' || char === '}') && depth > 0) depth--;
+    depth = goSignatureDepth(depth, char);
     write(char);
-    const next = source.charAt(index + 1);
-    if (next === '' || GO_SPACE_RE.test(next)) continue;
-    if (
-      (tail.endsWith('chan<-') && endsWithGoKeyword(tail.slice(0, -2), 'chan')) ||
-      (endsWithGoKeyword(tail, 'chan') && '*[('.includes(next))
-    ) {
-      write(' ');
-    }
+    index++;
+    if (needsGoChannelSpace(tail, source.charAt(index))) write(' ');
   }
   return out.join('');
 }
 
-/**
- * The value of a `map[K]V` spelling: what follows the key's closing `]`. It may
- * span lines: a raw string in an array length (`[len(\`a<newline>b\`)]T`) is
- * kept as written.
- */
-const GO_MAP_VALUE_RE = /^\s*([\s\S]+)$/;
+const goLineTerminators = ['\n', '\r', '\u2028', '\u2029'];
 
-/**
- * The key and value spellings of a `map[K]V` spelling, trimmed, or `undefined`
- * when `text` is not one. The key ends at the `]` that balances `map[`, so a
- * key that is itself bracketed (`map[Box[int]]V`, `map[[2]int]V`) keeps its
- * brackets and the value stays `V`. Held in one place so the capture-side
- * normalizers, the resolver's element-type hook and the range-variable typing
- * cannot drift on what counts as a map spelling.
- */
-export function goMapTypeParts(
+function hasGoSpellingLineBreak(text: string): boolean {
+  return goLineTerminators.some((lineBreak) => text.includes(lineBreak));
+}
+
+function bracketSuffix(
   text: string,
-): { readonly key: string; readonly value: string } | undefined {
-  if (!text.startsWith('map[')) return undefined;
-  let depth = 0;
-  for (let index = 3; index < text.length; index++) {
-    const char = text[index];
-    // A string or rune in an array length (`[len("]")]int`) holds no bracket.
-    if (char === '"' || char === "'" || char === '`') {
-      let end = index + 1;
-      while (end < text.length && text[end] !== char)
-        end += char !== '`' && text[end] === '\\' ? 2 : 1;
-      if (end >= text.length) return undefined;
-      index = end;
-      continue;
-    }
-    if (char === '[') depth++;
-    else if (char === ']' && --depth === 0) {
-      const key = text.slice(4, index);
-      const value = GO_MAP_VALUE_RE.exec(text.slice(index + 1));
-      if (key.length === 0 || value === null) return undefined;
-      return { key: key.trim(), value: value[1].trim() };
-    }
-  }
-  return undefined;
+  keyStart: number,
+  allowEmptyKey: boolean,
+  acceptsKey?: (key: string) => boolean,
+  rejectOperand?: () => undefined,
+): string | undefined {
+  const end = matchingGoDelimiter(text, keyStart - 1);
+  if (text[end] !== ']' || (!allowEmptyKey && end === keyStart)) return undefined;
+  const element = goElementSpelling(text, end + 1);
+  if (!element || (allowEmptyKey && hasGoSpellingLineBreak(element))) return undefined;
+  if (acceptsKey && !acceptsKey(goWithoutComments(text.slice(keyStart, end)).trim()))
+    return rejectOperand?.();
+  return element.trimEnd();
 }
 
 /** `map[K]V` → `V`, trimmed. `undefined` when `text` is not a map spelling. */
-export function goMapValueType(text: string): string | undefined {
-  return goMapTypeParts(text)?.value;
+export function goMapValueType(
+  text: string,
+  acceptsKey?: (key: string) => boolean,
+  rejectOperand?: () => undefined,
+): string | undefined {
+  if (!text.startsWith('map')) return undefined;
+  const open = skipGoTypeTrivia(text, 3);
+  return open !== undefined && text[open] === '['
+    ? bracketSuffix(text, open + 1, false, acceptsKey, rejectOperand)
+    : undefined;
+}
+
+/** Parse a range's key with the same quote, bracket and comment handling as indexing. */
+export function goMapTypeParts(
+  text: string,
+): { readonly key: string; readonly value: string } | undefined {
+  let key: string | undefined;
+  const value = goMapValueType(text, (written) => {
+    key = written;
+    return written.length > 0;
+  });
+  return key && value ? { key, value } : undefined;
+}
+
+/** Skip Go whitespace and comments between tokens in a captured type spelling. */
+export function skipGoTypeTrivia(text: string, start: number): number | undefined {
+  let i = start;
+  while (i < text.length) {
+    if (/\s/.test(text[i]!)) {
+      i++;
+    } else if (text.startsWith('/*', i)) {
+      const end = text.indexOf('*/', i + 2);
+      if (end < 0) return undefined;
+      i = end + 2;
+    } else if (text.startsWith('//', i)) {
+      const end = text.indexOf('\n', i + 2);
+      if (end < 0) return undefined;
+      i = end + 1;
+    } else {
+      break;
+    }
+  }
+  return i;
+}
+
+export function goElementSpelling(text: string, start: number): string | undefined {
+  const element = skipGoTypeTrivia(text, start);
+  if (element === undefined || element >= text.length) return undefined;
+  if (text[element] !== '*') return text.slice(element);
+  const pointed = skipGoTypeTrivia(text, element + 1);
+  return pointed !== undefined && pointed < text.length ? '*' + text.slice(pointed) : undefined;
+}
+
+/** Go permits indexing a pointer to an array, but not a pointer to a slice. */
+function goPointerArrayElement(text: string): string | undefined {
+  const start = skipGoTypeTrivia(text, 1);
+  if (start === undefined || text[start] !== '[') return undefined;
+  const bound = skipGoTypeTrivia(text, start + 1);
+  if (bound === undefined || text[bound] === ']') return undefined;
+  const end = matchingGoDelimiter(text, start);
+  if (text[end] !== ']') return undefined;
+  return goElementSpelling(text, end + 1);
+}
+
+/** Keep the element's pointer and package spelling across an index step. */
+export function goIndexedElementType(text: string): string | undefined {
+  const spelling = text.trim();
+  if (spelling.startsWith('*')) return goPointerArrayElement(spelling);
+  return spelling.startsWith('[') ? bracketSuffix(spelling, 1, true) : goMapValueType(spelling);
+}
+
+function goFunctionResult(text: string): string {
+  if (!text.startsWith('func(')) return text;
+  const end = text.indexOf(')', 5);
+  if (end < 0) return text;
+  const result = text.slice(end + 1).trimStart();
+  return hasGoSpellingLineBreak(result) ? text : result.trimEnd();
+}
+
+/** A selector can dereference one pointer to its named base. */
+export function goPointerBaseType(spelling: string): string | undefined {
+  return spelling.startsWith('*') ? spelling.slice(1).trim() : undefined;
 }
 
 export function normalizeGoTypeName(text: string): string {
-  let t = text.trim();
-  t = stripGoOuterTypePrefixes(t);
+  return goTypeHead(text.trim(), false);
+}
+
+function goTypeHead(text: string, keepQualifier: boolean): string {
+  let t = stripGoOuterTypePrefixes(text);
   const mapValue = goMapValueType(t);
   if (mapValue !== undefined) t = mapValue;
   t = stripGoOuterTypePrefixes(t.replace(/^(?:<-)?chan(?:<-)?\s+/, ''));
-  if (t.startsWith('func(')) {
-    const retMatch = t.match(/^func\([^)]*\)\s*(.*)$/);
-    if (retMatch) t = retMatch[1].trim();
+  t = goFunctionResult(t);
+  // The field types and tags of an anonymous struct may contain dots and brackets.
+  // Its complete spelling is the operand type, and has no terminal class name.
+  if (t.startsWith('struct')) {
+    const open = skipGoTypeTrivia(t, 'struct'.length);
+    if (open !== undefined && t[open] === '{') return t;
   }
-  const dot = t.lastIndexOf('.');
-  if (dot !== -1) t = t.slice(dot + 1);
+  // Only the base can qualify a type. A generic argument can come from a different package.
   const bracket = t.indexOf('[');
-  if (bracket !== -1) t = t.slice(0, bracket);
-  return t;
+  if (bracket !== -1) t = t.slice(0, bracket).trimEnd();
+  const dot = t.lastIndexOf('.');
+  return !keepQualifier && dot !== -1 ? t.slice(dot + 1) : t;
 }
 
 /**
@@ -298,31 +387,57 @@ export function normalizeGoReturnType(text: string): string {
   let t = text.trim();
   // Multi-return syntax: (*T, error) → extract first type. Handles
   // the common Go pattern where functions return (value, error).
-  if (t.startsWith('(') && t.includes(',')) {
-    const closeIdx = t.indexOf(',');
-    t = t.slice(1, closeIdx).trim();
+  if (t.startsWith('(') && t.endsWith(')') && t.includes(',')) {
+    const slots = splitTopLevelGoList(t.slice(1, -1));
+    if (slots.length > 1) t = slots[0] ?? t;
   }
-  t = stripGoOuterTypePrefixes(t);
-  const mapValue = goMapValueType(t);
-  if (mapValue !== undefined) t = mapValue;
-  t = stripGoOuterTypePrefixes(t.replace(/^(?:<-)?chan(?:<-)?\s+/, ''));
-  if (t.startsWith('func(')) {
-    const retMatch = t.match(/^func\([^)]*\)\s*(.*)$/);
-    if (retMatch) t = retMatch[1].trim();
-  }
-  // Preserve dotted qualified names for cross-package resolution.
-  const bracket = t.indexOf('[');
-  if (bracket !== -1) t = t.slice(0, bracket);
-  return t;
+  return goTypeHead(t, true);
 }
 
 /** `pkg.Type` and nothing else: one qualifier, both halves Go identifiers
  *  (letters per the spec, so Unicode, not just ASCII). */
 const GO_QUALIFIED_TYPE_NAME_RE = /^[\p{L}_][\p{L}\p{Nd}_]*\.[\p{L}_][\p{L}\p{Nd}_]*$/u;
 
+const GO_UNNAMED_CONTAINER_TYPE = /^(?:\*\s*)*(?:\[|map\[|(?:<-)?chan(?:<-)?\s|func\()/;
+
+/** An unnamed container has no methods. A selector may use the element or
+ * result only after the expression indexes, ranges or calls that container. */
+export function isGoUnnamedContainerType(spelling: string): boolean {
+  return GO_UNNAMED_CONTAINER_TYPE.test(spelling);
+}
+
+function qualifiedStructPointer(
+  ref: TypeRef,
+  spelling: string,
+  scopes: ScopeResolutionIndexes,
+): string | null {
+  const declaration = moduleScopeIdOf(ref.declaredAtScope, scopes) ?? ref.declaredAtScope;
+  const owner = resolveClassBindingForName(declaration, spelling, scopes, undefined, {
+    position: ref.lookupPosition,
+    purpose: 'type',
+    uniqueQualifiedNameFallback: false,
+    namespaceMemberVisible: (member) => goIsNamespaceMemberVisible({ member }),
+  });
+  // A single pointer to a struct shares its methods. A pointer to an interface
+  // has an empty method set and the projected expression must stay unresolved.
+  return owner?.type === 'Struct' ? spelling : null;
+}
+
+// Field names do not shadow the package qualifier in their own type.
+function goAnnotationLookup(typeRef: GoInitializerType, scopes: ScopeResolutionIndexes) {
+  // An index step preserves the pointer on its element type (e.g. *pkg.Row).
+  const spelling = goPointerBaseType(typeRef.rawName) ?? typeRef.rawName;
+  if (!GO_QUALIFIED_TYPE_NAME_RE.test(spelling)) return undefined;
+  if (typeRef.rawName.startsWith('*') && !qualifiedStructPointer(typeRef, spelling, scopes))
+    return null;
+  const scope = moduleScopeIdOf(typeRef.declaredAtScope, scopes);
+  return scope ? { spelling, scope } : undefined;
+}
+
 /**
  * Go's `ScopeResolver.qualifiedTypeLookupSpelling`: the `pkg.Type` a binding's
- * written type names, or `undefined` when it names no package.
+ * written type names, `null` for a refused receiver (such as an unnamed
+ * container), or `undefined` when it names no package.
  *
  * `normalizeGoTypeName` cuts the qualifier at capture (`*models.User` →
  * `User`), so `rawName` cannot tell `models.User` from `api.User`. The written
@@ -331,22 +446,34 @@ const GO_QUALIFIED_TYPE_NAME_RE = /^[\p{L}_][\p{L}\p{Nd}_]*\.[\p{L}_][\p{L}\p{Nd
  * map, channel and func wrappers while keeping it. A `rawName` that is already
  * qualified (a return type) needs nothing from here.
  */
-export function goQualifiedTypeLookupSpelling(typeRef: TypeRef): string | undefined {
+export function goQualifiedTypeLookupSpelling(
+  typeRef: GoInitializerType,
+  scopes?: ScopeResolutionIndexes,
+) {
   const written = typeRef.declaredSpelling;
+  if (typeRef.openGoResult) return null;
+  if (isGoUnnamedContainerType(written ?? typeRef.rawName)) return null;
+  if (scopes && typeRef.source === 'annotation') {
+    const annotation = goAnnotationLookup(typeRef, scopes);
+    if (annotation !== undefined) return annotation;
+  }
   // No `.` in the written type means no qualifier to recover; most bindings
   // take this exit before any wrapper stripping.
-  if (written === undefined || !written.includes('.') || typeRef.rawName.includes('.')) {
-    return undefined;
-  }
+  if (written === undefined || !written.includes('.')) return undefined;
   // `func() *models.User` leaves `*models.User` after the return is unwrapped.
   const qualified = stripGoOuterTypePrefixes(normalizeGoReturnType(written));
   // The spelling must name `rawName` itself, only qualified: that is the cut
   // `normalizeGoTypeName` made. A binding whose type a chain step replaced
   // (`u *models.User` landing on a package-level `User *auth.Principal`) keeps
   // its own spelling but not its own `rawName`, and must not borrow either.
-  return GO_QUALIFIED_TYPE_NAME_RE.test(qualified) && qualified.endsWith(`.${typeRef.rawName}`)
-    ? qualified
-    : undefined;
+  if (!GO_QUALIFIED_TYPE_NAME_RE.test(qualified)) return undefined;
+  // A subscript keeps its element's written pointer spelling as the raw name.
+  // Removing that pointer still requires lookup in the declared import.
+  if (written === typeRef.rawName && written.startsWith('*')) {
+    if (written !== `*${qualified}` || !scopes) return null;
+    return qualifiedStructPointer(typeRef, qualified, scopes);
+  }
+  return qualified.endsWith(`.${typeRef.rawName}`) ? qualified : undefined;
 }
 
 function stripGoOuterTypePrefixes(text: string): string {

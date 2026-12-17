@@ -6,7 +6,42 @@
  * to the end of its block. These helpers pick the fact that owns a name at a
  * given position.
  */
-import type { Scope, SourcePosition, TypeBindingTakeover, TypeRef } from './types.js';
+import { buildRangeLookup } from './position-index.js';
+import type { Range, Scope, SourcePosition, TypeBindingTakeover, TypeRef } from './types.js';
+
+interface DeclarationGroup {
+  readonly range: Range;
+  readonly slots: number[];
+}
+
+const declarations = new WeakMap<
+  readonly TypeBindingTakeover[],
+  (call: Range) => DeclarationGroup | undefined
+>();
+
+/**
+ * A factory call belongs to the smallest declaration containing the whole call.
+ * A declaration can own multiple spans, for example inside and after a branch.
+ * Cache their indices, since inference replaces the facts but keeps the anchors.
+ */
+export function declarationSlotsAt(
+  takeovers: readonly TypeBindingTakeover[],
+  call: Range,
+): readonly number[] | undefined {
+  let lookup = declarations.get(takeovers);
+  if (!lookup) {
+    const groups = new Map<string, DeclarationGroup>();
+    for (const [slot, { declaration: range }] of takeovers.entries()) {
+      const key = `${range.startLine}:${range.startCol}-${range.endLine}:${range.endCol}`;
+      const group = groups.get(key);
+      if (group) group.slots.push(slot);
+      else groups.set(key, { range, slots: [slot] });
+    }
+    lookup = buildRangeLookup([...groups.values()]);
+    declarations.set(takeovers, lookup);
+  }
+  return lookup(call)?.slots;
+}
 
 /** `a` is at or before `b`. */
 function atOrBefore(a: SourcePosition, b: SourcePosition): boolean {
@@ -91,7 +126,7 @@ const ownerIndexes = new WeakMap<readonly TypeBindingTakeover[], OwnerIndex | nu
 function ownerIndexOf(takeovers: readonly TypeBindingTakeover[]): OwnerIndex | undefined {
   const cached = ownerIndexes.get(takeovers);
   if (cached === null) return undefined;
-  if (cached !== undefined && cached.length === takeovers.length) return cached;
+  if (cached?.length === takeovers.length) return cached;
   const built = buildOwnerIndex(takeovers);
   ownerIndexes.set(takeovers, built ?? null);
   return built;
@@ -101,10 +136,7 @@ function comparePositions(a: SourcePosition, b: SourcePosition): number {
   return a.startLine - b.startLine || a.startCol - b.startCol;
 }
 
-function buildOwnerIndex(takeovers: readonly TypeBindingTakeover[]): OwnerIndex | undefined {
-  for (let i = 1; i < takeovers.length; i++) {
-    if (comparePositions(takeovers[i - 1].from, takeovers[i].from) > 0) return undefined;
-  }
+function bindingBoundaries(takeovers: readonly TypeBindingTakeover[]): SourcePosition[] {
   const points: SourcePosition[] = [];
   for (const takeover of takeovers) {
     points.push(takeover.from);
@@ -113,48 +145,35 @@ function buildOwnerIndex(takeovers: readonly TypeBindingTakeover[]): OwnerIndex 
   points.sort(comparePositions);
   const boundaries: SourcePosition[] = [];
   for (const point of points) {
-    const last = boundaries[boundaries.length - 1];
+    const last = boundaries.at(-1);
     if (last === undefined || comparePositions(last, point) !== 0) boundaries.push(point);
   }
-  // Sweep the boundaries in order, keeping the started entries in a max-heap
-  // by index; an entry whose span has ended is dropped when it reaches the top.
-  const heap: number[] = [];
-  const push = (value: number): void => {
-    heap.push(value);
-    for (let i = heap.length - 1; i > 0; ) {
-      const parent = (i - 1) >> 1;
-      if (heap[parent] >= heap[i]) break;
-      [heap[parent], heap[i]] = [heap[i], heap[parent]];
-      i = parent;
-    }
-  };
-  const pop = (): void => {
-    const last = heap.pop();
-    if (last === undefined || heap.length === 0) return;
-    heap[0] = last;
-    for (let i = 0; ; ) {
-      const left = 2 * i + 1;
-      const right = left + 1;
-      let largest = i;
-      if (left < heap.length && heap[left] > heap[largest]) largest = left;
-      if (right < heap.length && heap[right] > heap[largest]) largest = right;
-      if (largest === i) break;
-      [heap[largest], heap[i]] = [heap[i], heap[largest]];
-      i = largest;
-    }
-  };
+  return boundaries;
+}
+
+function buildOwnerIndex(takeovers: readonly TypeBindingTakeover[]): OwnerIndex | undefined {
+  for (let i = 1; i < takeovers.length; i++) {
+    if (comparePositions(takeovers[i - 1].from, takeovers[i].from) > 0) return undefined;
+  }
+  const boundaries = bindingBoundaries(takeovers);
+  // Starts are ordered, including ties in declaration order. The top of the
+  // stack wins until it expires. An expired entry below it can be discarded
+  // when exposed, so each entry is pushed and popped at most once.
+  const active: number[] = [];
   const owners: number[] = [];
   let next = 0;
   for (const boundary of boundaries) {
     while (next < takeovers.length && comparePositions(takeovers[next].from, boundary) <= 0) {
-      push(next++);
+      active.push(next++);
     }
-    while (heap.length > 0) {
-      const until = takeovers[heap[0]].until;
+    let owner = active.at(-1);
+    while (owner !== undefined) {
+      const until = takeovers[owner].until;
       if (until === undefined || comparePositions(boundary, until) < 0) break;
-      pop();
+      active.pop();
+      owner = active.at(-1);
     }
-    owners.push(heap.length > 0 ? heap[0] : -1);
+    owners.push(owner ?? -1);
   }
   return {
     length: takeovers.length,

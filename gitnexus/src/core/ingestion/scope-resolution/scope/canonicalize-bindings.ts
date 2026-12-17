@@ -89,7 +89,10 @@ export function canonicalizeBindings(
       const key = canonicalName(name);
       const list = out.get(key) ?? [];
       let spans = seen.get(key);
-      if (spans === undefined) seen.set(key, (spans = new Set()));
+      if (spans === undefined) {
+        spans = new Set();
+        seen.set(key, spans);
+      }
       for (const takeover of takeovers) {
         const { from, until, declaration: d } = takeover;
         const span =
@@ -114,8 +117,10 @@ export function canonicalizeBindings(
     if (!decoded) return value;
     return encodeReceiverChain(
       canonicalName(decoded.baseReceiverName),
-      // Steps join raw member declarations; only the base is a lexical key.
-      decoded.steps,
+      decoded.steps.map((step) => {
+        if (step.kind !== 'index' || step.operand?.kind !== 'binding') return step;
+        return { ...step, operand: { ...step.operand, value: canonicalName(step.operand.value) } };
+      }),
       { truncated: decoded.truncated },
     );
   };

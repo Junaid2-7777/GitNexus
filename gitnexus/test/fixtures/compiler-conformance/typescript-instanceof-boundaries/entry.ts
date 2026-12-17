@@ -157,10 +157,10 @@ export function resetChain(repo: Key | Other | Value, replacement: Key | Other |
     else repo.save();
   }
 }
-// A write keeps a non-union declared type: every call below is Base.run.
-// TypeScript narrows on assignment only when the declared type is a union, so
-// after `value = new Second()` tsc still types `value` as `Base` (a
-// Second-only method is TS2339). controls.test.mjs checks this against tsc.
+// These assignments all leave the parameter typed as Base at the call site.
+// The compiler selects the declaration of Base.run even though the runtime
+// object can dispatch to Second.run. The conformance controls compare that
+// declaration with the GitNexus target for each assignment form.
 export function declaredWrite(value: Base) {
   value = new Second();
   value.run();

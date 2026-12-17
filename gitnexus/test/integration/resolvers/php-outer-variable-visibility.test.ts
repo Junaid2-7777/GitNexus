@@ -121,7 +121,7 @@ describe('PHP callables reach outer variables only by PHP capture rules (#4483)'
           .filter((edge) => edge.rel.sourceId === callerId)
           .map((edge) => /^Method:app\.php:((?:GlobalCls|Shadow)\.\w+)#0$/.exec(edge.rel.targetId))
           .filter((match): match is RegExpExecArray => match !== null)
-          .map((match) => match[1]!),
+          .map((match) => match[1]),
       ),
     ].sort();
   }

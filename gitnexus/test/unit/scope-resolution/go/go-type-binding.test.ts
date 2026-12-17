@@ -10,10 +10,60 @@ import {
 import { getGoParser } from '../../../../src/core/ingestion/languages/go/query.js';
 import {
   canonicalGoTypeSpelling,
+  goMapValueType,
   goQualifiedTypeLookupSpelling,
 } from '../../../../src/core/ingestion/languages/go/interpret.js';
 
+it.each(['/* ] */ string', 'string /* [ */', '// key\nstring'])(
+  'checks the key under map comments in %s',
+  (key) => {
+    const map = 'map[' + key + ']Item';
+    expect(goMapValueType(map, (type) => type === 'string')).toBe('Item');
+    expect(goMapValueType(map, (type) => type !== 'string')).toBeUndefined();
+  },
+);
+
 describe('Go receiver binding', () => {
+  it.each(['struct { A [2]other.T }', 'struct /* note */ { A [2]other.T }'])(
+    'preserves the complete anonymous type %s',
+    (type) => {
+      const field = emitGoScopeCaptures(
+        'package p\ntype S struct { Info ' + type + ' }',
+        'fields.go',
+      ).find((m) => m['@type-binding.field'] && m['@type-binding.name']?.text === 'Info');
+      expect(field && interpretGoTypeBinding(field)?.rawTypeName).toBe(type);
+    },
+  );
+
+  it('captures the non-blank declaration in either position of a range clause', () => {
+    const source = `package p
+func f(xs []int) {
+    for _, v := range xs { _ = v }
+    for i, _ := range xs { _ = i }
+}`;
+    const names = emitGoScopeCaptures(source, 'range.go')
+      .filter((m) => m['@declaration.variable'])
+      .map((m) => m['@declaration.name']?.text);
+    expect(names).toEqual(['v', 'i']);
+  });
+
+  it('keeps the declared field type and its package as an explicit annotation', () => {
+    const field = emitGoScopeCaptures(
+      'package p\ntype S struct { Item other.T }',
+      'fields.go',
+    ).find((m) => m['@type-binding.field']);
+    expect(field && interpretGoTypeBinding(field)).toEqual({
+      boundName: 'Item',
+      rawTypeName: 'other.T',
+      source: 'annotation',
+    });
+  });
+
+  it('does not infer a member access for an unfinished selector', () => {
+    const captures = emitGoScopeCaptures('package p\nfunc f(){ value := data. }', 'editing.go');
+    expect(captures.some((m) => m['@type-binding.member-access'])).toBe(false);
+  });
+
   it('synthesizes receiver type binding for method', () => {
     const src = 'package main\ntype User struct{}\nfunc (u *User) Save() {}';
     const tree = getGoParser().parse(src);
@@ -53,10 +103,8 @@ describe('Go type binding synthesis — 7 patterns', () => {
     const matches = synthesizeGoTypeBindings(tree.rootNode as any);
     const makeMatch = matches.find((m) => m['@type-binding.make']);
     expect(makeMatch?.['@type-binding.name']?.text).toBe('sl');
-    // The written collection is kept (a range reads its kind, #4483); the
-    // binding's type is still the element.
     expect(makeMatch?.['@type-binding.type']?.text).toBe('[]User');
-    expect(interpretGoTypeBinding(makeMatch!)?.rawTypeName).toBe('User');
+    expect(interpretGoTypeBinding(makeMatch ?? {})?.rawTypeName).toBe('User');
   });
 
   it('synthesizes make(map[K]V) type binding', () => {
@@ -66,7 +114,7 @@ describe('Go type binding synthesis — 7 patterns', () => {
     const makeMatch = matches.find((m) => m['@type-binding.make']);
     expect(makeMatch?.['@type-binding.name']?.text).toBe('m');
     expect(makeMatch?.['@type-binding.type']?.text).toBe('map[string]User');
-    expect(interpretGoTypeBinding(makeMatch!)?.rawTypeName).toBe('User');
+    expect(interpretGoTypeBinding(makeMatch ?? {})?.rawTypeName).toBe('User');
   });
 
   it('supplements qualified type constructor: pkg.Foo{}', () => {
@@ -78,7 +126,7 @@ describe('Go type binding synthesis — 7 patterns', () => {
     expect(qMatch).toBeDefined();
   });
 
-  it('prefers concrete RHS composite literal type for explicit interface var declarations', () => {
+  it('captures the interface annotation and the concrete initializer separately', () => {
     const src = `package main
 type Repository interface{ Save(User) error }
 type User struct{}
@@ -95,6 +143,72 @@ func main() {
         m['@type-binding.type']?.text === 'SqlRepository',
     );
     expect(concreteMatch).toBeDefined();
+    const annotation = matches.find(
+      (m) => m['@type-binding.assignment'] && m['@type-binding.name']?.text === 'repo',
+    );
+    expect(annotation && interpretGoTypeBinding(annotation)).toEqual({
+      boundName: 'repo',
+      rawTypeName: 'Repository',
+      source: 'annotation',
+    });
+  });
+
+  it('distinguishes a typed constant from an inferred copy', () => {
+    const matches = emitGoScopeCaptures(
+      'package p\nconst Initial Level = 2\nfunc f(){ copy := Initial }',
+      'level.go',
+    );
+    const bindings = matches.map(interpretGoTypeBinding).filter(Boolean);
+    expect(bindings).toContainEqual({
+      boundName: 'Initial',
+      rawTypeName: 'Level',
+      source: 'annotation',
+    });
+    expect(bindings).toContainEqual({
+      boundName: 'copy',
+      rawTypeName: 'Initial',
+      source: 'assignment-inferred',
+    });
+  });
+
+  it('preserves pkg.Type qualifier for var-spec composite literal constructors', () => {
+    const src = `package main
+func main() {
+  var saver api.Saver = store.GoodStore{}
+  _ = saver
+}`;
+    const matches = emitGoScopeCaptures(src, 'main.go');
+    const qMatch = matches.find(
+      (m) =>
+        m['@type-binding.constructor'] !== undefined &&
+        m['@type-binding.name']?.text === 'saver' &&
+        m['@type-binding.type']?.text === 'store.GoodStore',
+    );
+    expect(qMatch).toBeDefined();
+    if (!qMatch) return;
+    expect(interpretGoTypeBinding(qMatch)).toEqual({
+      boundName: 'saver',
+      rawTypeName: 'GoodStore',
+      source: 'constructor-inferred',
+    });
+  });
+
+  it('synthesizes member-access bindings for short var and untyped var selector chains', () => {
+    const src = `package main
+func main() {
+  addr := user.Address
+  var city = user.Address.City
+  _ = addr
+  _ = city
+}`;
+    const matches = emitGoScopeCaptures(src, 'main.go');
+    const memberBindings = matches
+      .filter((m) => m['@type-binding.member-access'] !== undefined)
+      .map((m) => interpretGoTypeBinding(m));
+    expect(memberBindings).toEqual([
+      { boundName: 'city', rawTypeName: 'user.Address.City', source: 'assignment-inferred' },
+      { boundName: 'addr', rawTypeName: 'user.Address', source: 'assignment-inferred' },
+    ]);
   });
 
   it('supplements generic type constructor: Box[User]{}', () => {
@@ -420,20 +534,20 @@ describe('goQualifiedTypeLookupSpelling', () => {
     source: 'parameter-annotation',
   });
 
-  it.each<[string, string | undefined]>([
+  it.each<[string, string | null | undefined]>([
     ['models.User', 'models.User'],
     ['*models.User', 'models.User'],
-    ['[]*models.User', 'models.User'],
-    ['map[string]*models.User', 'models.User'],
-    ['chan models.User', 'models.User'],
-    ['func() *models.User', 'models.User'],
+    ['[]*models.User', null],
+    ['map[string]*models.User', null],
+    ['chan models.User', null],
+    ['func() *models.User', null],
     ['models.Box[int]', 'models.Box'],
-    ['[4]models.User', 'models.User'],
+    ['[4]models.User', null],
     ['*User', undefined],
-    ['[]User', undefined],
+    ['[]User', null],
     ['interface{ Save() }', undefined],
     ['a.b.User', undefined],
-  ])('recovers the qualified name written as %s', (written, expected) => {
+  ])('identifies the direct method owner for %s', (written, expected) => {
     expect(goQualifiedTypeLookupSpelling(writtenAs(written))).toBe(expected);
   });
 
